@@ -6,9 +6,10 @@ use App\Filament\Support\ResolvesCurrentUser;
 use App\Models\Group;
 use App\Models\Journal;
 use App\Models\User;
+use App\Support\GradeSheet;
 use App\Support\Grading;
-use App\Support\Results;
 use App\Support\StudentResult;
+use App\Support\Term;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
@@ -20,7 +21,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use UnitEnum;
 
 /**
- * The group's statement: every student against every subject, with final marks, absences and debts.
+ * The group's statement: every student against every subject of one semester, with final marks,
+ * absences and debts.
  */
 class Statement extends Page
 {
@@ -34,6 +36,10 @@ class Statement extends Page
 
     #[Url(as: 'group')]
     public ?int $groupId = null;
+
+    /** The semester shown, numbered in a row; the current one unless another is picked. */
+    #[Url]
+    public ?int $term = null;
 
     public static function canAccess(): bool
     {
@@ -61,6 +67,18 @@ class Statement extends Page
     {
         $groups = $this->getGroupOptions();
         $this->groupId = isset($groups[$this->groupId ?? 0]) ? $this->groupId : array_key_first($groups);
+        $this->term = $this->normalizedTerm();
+    }
+
+    public function updatedGroupId(): void
+    {
+        $this->term = null;
+        $this->term = $this->normalizedTerm();
+    }
+
+    public function updatedTerm(): void
+    {
+        $this->term = $this->normalizedTerm();
     }
 
     /**
@@ -87,44 +105,37 @@ class Statement extends Page
     /**
      * @return array{
      *     group: Group|null,
+     *     term: Term,
      *     journals: Collection<int, Journal>,
      *     rows: list<array{student: User, results: array<int, StudentResult>, average: float|null, absences: int, unexcused: int, debts: int}>,
      * }
      */
     public function getStatement(): array
     {
-        $group = isset($this->getGroupOptions()[$this->groupId ?? 0])
-            ? Group::query()->with(['students', 'curator'])->find($this->groupId)
-            : null;
+        $group = $this->getGroup();
 
         if ($group === null) {
-            return ['group' => null, 'journals' => new Collection, 'rows' => []];
+            return ['group' => null, 'term' => new Term(1, 1), 'journals' => new Collection, 'rows' => []];
         }
 
-        $journals = Journal::query()->where('group_id', $group->id)->with('subject')->orderBy('id')->get();
-        $results = Results::forJournals($journals->modelKeys());
-        $rows = [];
+        $term = $group->reachedTerm($this->term);
 
-        foreach ($group->students as $student) {
-            $studentResults = [];
+        return ['group' => $group, 'term' => $term, ...GradeSheet::groupRows($group, $term)];
+    }
 
-            foreach ($journals as $journal) {
-                $studentResults[$journal->id] = $results[$journal->id][$student->id] ?? new StudentResult;
-            }
+    private function getGroup(): ?Group
+    {
+        return isset($this->getGroupOptions()[$this->groupId ?? 0])
+            ? Group::query()->with(['students', 'curator'])->find($this->groupId)
+            : null;
+    }
 
-            $finals = array_filter(array_map(fn (StudentResult $result): ?int => $result->final(), $studentResults), fn (?int $final): bool => $final !== null);
-
-            $rows[] = [
-                'student' => $student,
-                'results' => $studentResults,
-                'average' => $finals === [] ? null : array_sum($finals) / count($finals),
-                'absences' => array_sum(array_map(fn (StudentResult $result): int => $result->absences, $studentResults)),
-                'unexcused' => array_sum(array_map(fn (StudentResult $result): int => $result->unexcused, $studentResults)),
-                'debts' => count(array_filter($studentResults, fn (StudentResult $result): bool => $result->isFailing())),
-            ];
-        }
-
-        return ['group' => $group, 'journals' => $journals, 'rows' => $rows];
+    /**
+     * The semester from the address when the group has reached it, otherwise the current one.
+     */
+    private function normalizedTerm(): ?int
+    {
+        return $this->getGroup()?->reachedTerm($this->term)->number();
     }
 
     protected function getHeaderActions(): array
@@ -176,6 +187,6 @@ class Statement extends Page
             }
 
             fclose($file);
-        }, 'statement-'.$statement['group']->id.'-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'statement-'.$statement['group']->id.'-term-'.$statement['term']->number().'-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

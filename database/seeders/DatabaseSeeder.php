@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\Absence;
 use App\Enums\LessonType;
+use App\Enums\StudyForm;
 use App\Enums\UserRole;
 use App\Models\Group;
 use App\Models\Journal;
@@ -12,13 +13,15 @@ use App\Models\Mark;
 use App\Models\MarkChange;
 use App\Models\Subject;
 use App\Models\User;
+use App\Support\Term;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 /**
  * A small IT department two months into the term, so every screen has something to show:
- * strong and weak students, truants, lessons still waiting for marks.
+ * strong and weak students, truants, lessons still waiting for marks, a part-time group and the
+ * journals of the semesters the second-year groups have already finished.
  */
 class DatabaseSeeder extends Seeder
 {
@@ -68,17 +71,28 @@ class DatabaseSeeder extends Seeder
         ]],
     ];
 
-    /** group => [course, curator, [subject => teacher], students] */
+    /** How far back the previous semester lies. */
+    private const WEEKS_IN_SEMESTER = 26;
+
+    /** group => [form, course, curator, [number of the semester in a row => [subject => teacher]], students] */
     private const GROUPS = [
-        'ИТ-11' => [1, 'volkov', ['programming' => 'morozova', 'os' => 'volkov', 'math' => 'kim', 'english' => 'gromova'], [
+        'ИТ-11' => [StudyForm::FullTime, 1, 'volkov', [1 => ['programming' => 'morozova', 'os' => 'volkov', 'math' => 'kim', 'english' => 'gromova']], [
             'Алексей Миронов', 'София Кузнецова', 'Тимур Валиев', 'Полина Егорова', 'Максим Захаров',
             'Вероника Лисина', 'Артём Гусев', 'Диана Сафина', 'Кирилл Носов',
         ]],
-        'ИТ-21' => [2, 'morozova', ['databases' => 'morozova', 'networks' => 'volkov', 'math' => 'kim', 'english' => 'gromova'], [
+        'ИТ-21' => [StudyForm::FullTime, 2, 'morozova', [
+            1 => ['programming' => 'morozova', 'math' => 'kim', 'english' => 'gromova'],
+            2 => ['programming' => 'morozova', 'os' => 'volkov', 'english' => 'gromova'],
+            3 => ['databases' => 'morozova', 'networks' => 'volkov', 'math' => 'kim', 'english' => 'gromova'],
+        ], [
             'Анна Петрова', 'Иван Соколов', 'Дарья Орлова', 'Ольга Смирнова', 'Роман Фёдоров',
             'Елизавета Власова', 'Глеб Титов', 'Камила Ахмедова', 'Степан Жуков',
         ]],
-        'ИТ-22' => [2, 'kim', ['databases' => 'morozova', 'networks' => 'volkov', 'english' => 'gromova'], [
+        'ИТ-22з' => [StudyForm::PartTime, 2, 'kim', [
+            1 => ['programming' => 'morozova', 'math' => 'kim'],
+            2 => ['programming' => 'morozova', 'os' => 'volkov'],
+            3 => ['databases' => 'morozova', 'networks' => 'volkov', 'english' => 'gromova'],
+        ], [
             'Мария Лебедева', 'Никита Белов', 'Алина Комарова', 'Денис Попов', 'Юлия Маслова',
             'Павел Рябов', 'Ксения Давыдова', 'Илья Куликов', 'Арина Сорокина',
         ]],
@@ -117,8 +131,11 @@ class DatabaseSeeder extends Seeder
         $number = 0;
         $slot = 0;
 
-        foreach (self::GROUPS as $groupName => [$course, $curator, $plan, $studentNames]) {
-            $group = Group::query()->create(['name' => $groupName, 'course' => $course, 'curator_id' => $teachers[$curator]->id]);
+        foreach (self::GROUPS as $groupName => [$form, $course, $curator, $plans, $studentNames]) {
+            $group = Group::query()->create([
+                'name' => $groupName, 'study_form' => $form, 'course' => $course, 'semester' => 1, 'curator_id' => $teachers[$curator]->id,
+            ]);
+            $current = $group->term()->number();
 
             $students = [];
             foreach ($studentNames as $name) {
@@ -132,30 +149,37 @@ class DatabaseSeeder extends Seeder
                 ]);
             }
 
-            foreach ($plan as $subjectKey => $teacherKey) {
-                $journal = Journal::query()->create([
-                    'group_id' => $group->id,
-                    'subject_id' => $subjects[$subjectKey]->id,
-                    'teacher_id' => $teachers[$teacherKey]->id,
-                    'hours' => self::SUBJECTS[$subjectKey][2],
-                ]);
+            foreach ($plans as $termNumber => $plan) {
+                $term = Term::fromNumber($termNumber);
 
-                $this->lessons($journal, self::SUBJECTS[$subjectKey][3], $students, $slot++, $teachers[$teacherKey]);
+                foreach ($plan as $subjectKey => $teacherKey) {
+                    $journal = Journal::query()->create([
+                        'group_id' => $group->id,
+                        'subject_id' => $subjects[$subjectKey]->id,
+                        'teacher_id' => $teachers[$teacherKey]->id,
+                        'course' => $term->course,
+                        'semester' => $term->semester,
+                        'hours' => self::SUBJECTS[$subjectKey][2],
+                    ]);
+
+                    $this->lessons($journal, self::SUBJECTS[$subjectKey][3], $students, $slot++, $teachers[$teacherKey], ($current - $termNumber) * self::WEEKS_IN_SEMESTER);
+                }
             }
         }
     }
 
     /**
      * Two lessons a week: a lecture and then a practice on the same topic. Every fourth topic
-     * ends with a test instead.
+     * ends with a test instead. A journal of an earlier semester holds the same weeks half a year or a year back.
      *
      * @param  list<string>  $topics
      * @param  list<User>  $students
      */
-    private function lessons(Journal $journal, array $topics, array $students, int $slot, User $teacher): void
+    private function lessons(Journal $journal, array $topics, array $students, int $slot, User $teacher, int $weeksBack = 0): void
     {
         $today = CarbonImmutable::today();
-        $firstMonday = $today->startOfWeek()->subWeeks(self::WEEKS - 1);
+        $lastDay = $today->subWeeks($weeksBack);
+        $firstMonday = $lastDay->startOfWeek()->subWeeks(self::WEEKS - 1);
         // Weekday pairs (Mon+Thu, Tue+Fri, Wed+Sat) so journals of one group do not all fall on the same day.
         $weekdays = [$slot % 3, $slot % 3 + 3];
         $marks = [];
@@ -164,7 +188,7 @@ class DatabaseSeeder extends Seeder
             foreach ($weekdays as $half => $weekday) {
                 $date = $firstMonday->addWeeks($week)->addDays($weekday);
 
-                if ($date->isAfter($today)) {
+                if ($date->isAfter($lastDay)) {
                     break 2;
                 }
 

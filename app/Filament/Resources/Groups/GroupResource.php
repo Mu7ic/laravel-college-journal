@@ -2,10 +2,12 @@
 
 namespace App\Filament\Resources\Groups;
 
+use App\Enums\StudyForm;
 use App\Enums\UserRole;
 use App\Filament\Pages\Statement;
 use App\Filament\Resources\Groups\Pages\ManageGroups;
 use App\Models\Group;
+use App\Support\Term;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -13,6 +15,7 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -53,12 +56,29 @@ class GroupResource extends Resource
                 ->required()
                 ->unique(ignoreRecord: true)
                 ->maxLength(32),
+            Select::make('study_form')
+                ->label(__('Form of study'))
+                ->options(StudyForm::class)
+                ->default(StudyForm::FullTime->value)
+                ->selectablePlaceholder(false)
+                ->live()
+                ->required(),
             TextInput::make('course')
                 ->label(__('Year of study'))
+                ->helperText(fn (Get $get): string => __('Full-time groups study for :full years, part-time groups for :part.', [
+                    'full' => StudyForm::FullTime->years(),
+                    'part' => StudyForm::PartTime->years(),
+                ]))
                 ->integer()
                 ->minValue(1)
-                ->maxValue(5)
+                ->maxValue(fn (Get $get): int => self::studyForm($get('study_form'))->years())
                 ->default(1)
+                ->required(),
+            Select::make('semester')
+                ->label(__('Semester'))
+                ->options(self::semesters())
+                ->default(1)
+                ->selectablePlaceholder(false)
                 ->required(),
             Select::make('curator_id')
                 ->label(__('Curator'))
@@ -75,7 +95,12 @@ class GroupResource extends Resource
             ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')->label(__('Group'))->searchable()->sortable()->weight('medium'),
-                TextColumn::make('course')->label(__('Year of study'))->sortable(),
+                TextColumn::make('study_form')->label(__('Form of study'))->badge()->color('gray')->sortable(),
+                TextColumn::make('course')
+                    ->label(__('Year of study'))
+                    ->formatStateUsing(fn (Group $record): string => __(':course of :years', ['course' => $record->course, 'years' => $record->study_form->years()]))
+                    ->sortable(),
+                TextColumn::make('semester')->label(__('Semester')),
                 TextColumn::make('curator.name')->label(__('Curator'))->placeholder('—'),
                 TextColumn::make('students_count')->label(__('Students'))->sortable(),
                 TextColumn::make('journals_count')->label(__('Subjects'))->sortable(),
@@ -89,6 +114,25 @@ class GroupResource extends Resource
                 EditAction::make(),
                 DeleteAction::make(),
             ]);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function semesters(): array
+    {
+        $semesters = [];
+
+        foreach (range(1, Term::SEMESTERS) as $semester) {
+            $semesters[$semester] = (string) $semester;
+        }
+
+        return $semesters;
+    }
+
+    private static function studyForm(mixed $state): StudyForm
+    {
+        return $state instanceof StudyForm ? $state : (StudyForm::tryFrom(is_string($state) ? $state : '') ?? StudyForm::FullTime);
     }
 
     public static function getPages(): array

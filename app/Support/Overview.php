@@ -7,7 +7,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * The numbers behind the dashboard, for the journals a user can see.
+ * The numbers behind the dashboard, for the journals of the current semester a user can see.
  */
 final class Overview
 {
@@ -24,6 +24,7 @@ final class Overview
     {
         $journals = Journal::query()
             ->visibleTo($user)
+            ->current()
             ->with(['group.students', 'subject'])
             ->withCount('lessons')
             ->orderBy('group_id')

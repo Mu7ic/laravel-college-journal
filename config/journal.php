@@ -25,6 +25,14 @@ return [
     'lesson_hours' => (int) env('JOURNAL_LESSON_HOURS', 2),
 
     /*
+     * How many years a programme takes. A group cannot be in a later year than its form allows.
+     */
+    'study_years' => [
+        'full_time' => (int) env('JOURNAL_FULL_TIME_YEARS', 3),
+        'part_time' => (int) env('JOURNAL_PART_TIME_YEARS', 4),
+    ],
+
+    /*
      * Demo mode: the login page offers one-click sign-in as the seeded academic office, teacher
      * or student, accounts are read-only and the data is re-seeded every night.
      */

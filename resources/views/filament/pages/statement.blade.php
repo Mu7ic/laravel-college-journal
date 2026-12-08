@@ -32,7 +32,7 @@
 
         @if ($statement['group'])
             <div class="st-meta">
-                {{ __(':course year', ['course' => $statement['group']->course]) }}
+                {{ $statement['group']->studyLabel() }}
                 @if ($statement['group']->curator)
                     · {{ __('curator: :name', ['name' => $statement['group']->curator->name]) }}
                 @endif
@@ -40,10 +40,23 @@
         @endif
     </div>
 
+    @if ($statement['group'] && count($statement['group']->terms()) > 1)
+        <x-filament::tabs>
+            @foreach ($statement['group']->terms() as $item)
+                <x-filament::tabs.item :active="$statement['term']->number() === $item->number()" wire:click="$set('term', {{ $item->number() }})">
+                    {{ $item->label() }}
+                </x-filament::tabs.item>
+            @endforeach
+        </x-filament::tabs>
+    @endif
+
     <div class="st-wrap">
         @if ($statement['rows'] === [])
             <div class="st-empty">{{ __('There are no students in this group yet.') }}</div>
         @else
+            @if ($statement['journals']->isEmpty())
+                <div class="st-empty" style="border-bottom: 1px solid var(--gray-200)">{{ __('There are no journals for this semester.') }}</div>
+            @endif
             <table class="st-table">
                 <thead>
                     <tr>

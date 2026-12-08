@@ -30,8 +30,13 @@ every night. The interface is in Russian.
   new value. Corrected marks are listed under the journal.
 - **Group statement.** Every student against every subject: final mark, average, absences and
   debts. Exports to a CSV file that Excel opens without choosing an encoding.
-- **Student cabinet.** The student's own marks in every subject with dates, the average,
-  absences and the homework of the last two weeks.
+- **Years, semesters and forms of study.** A group studies full-time (3 years) or part-time
+  (4 years); the lengths are set in the config. A year has two semesters and every journal
+  belongs to one of them: the statement and the student cabinet switch between semesters, and
+  the dashboard counts the current one only.
+- **Student cabinet.** The journal of the student's own group, read-only: every student against
+  every subject of the semester, and each subject lesson by lesson. The student's own row is
+  highlighted. Instead of a count of debts it only says whether the semester is passed.
 - **Dashboard.** The academic office sees the average mark and attendance across the college,
   a comparison of journals and the students who need attention. A teacher sees the same for
   their own journals plus the lessons that still have no marks.
@@ -40,7 +45,7 @@ every night. The interface is in Russian.
 
 ![Group statement with final marks and debts](https://raw.githubusercontent.com/Mu7ic/laravel-college-journal/main/art/statement.jpg)
 
-![Student cabinet: marks by subject and homework](https://raw.githubusercontent.com/Mu7ic/laravel-college-journal/main/art/student.jpg)
+![Student cabinet: the journal of the group across all subjects](https://raw.githubusercontent.com/Mu7ic/laravel-college-journal/main/art/student.jpg)
 
 ![Academic office dashboard: average mark, attendance and journals compared](https://raw.githubusercontent.com/Mu7ic/laravel-college-journal/main/art/dashboard.jpg)
 
@@ -48,7 +53,7 @@ every night. The interface is in Russian.
 
 | | Student | Teacher | Academic office |
 |---|---|---|---|
-| Own marks and homework | yes | — | — |
+| Journal of their own group and homework | read-only | — | — |
 | Journal | — | own subjects only | all |
 | Marks after the journal has closed | — | — | corrects |
 | Statement | — | groups they teach or curate | all groups |
@@ -94,6 +99,8 @@ All values live in `config/journal.php` and are set through `.env`.
 | `JOURNAL_PASS_SCORE` | 3 | A final mark below this is a debt |
 | `JOURNAL_EDIT_DAYS` | 7 | Days after the lesson during which a teacher can change marks |
 | `JOURNAL_LESSON_HOURS` | 2 | Academic hours in one lesson, for the teaching load |
+| `JOURNAL_FULL_TIME_YEARS` | 3 | Years of study for a full-time group |
+| `JOURNAL_PART_TIME_YEARS` | 4 | Years of study for a part-time group |
 | `JOURNAL_DEMO` | false | Demo mode |
 
 ## Demo mode

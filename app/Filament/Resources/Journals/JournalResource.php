@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources\Journals;
 
+use App\Enums\StudyForm;
 use App\Enums\UserRole;
 use App\Filament\Pages\Gradebook;
+use App\Filament\Resources\Groups\GroupResource;
 use App\Filament\Resources\Journals\Pages\ManageJournals;
+use App\Models\Group;
 use App\Models\Journal;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -14,6 +17,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -24,7 +28,8 @@ use Illuminate\Validation\Rules\Unique;
 use UnitEnum;
 
 /**
- * Who teaches which subject to which group. Every row is a journal a teacher can open.
+ * Who teaches which subject to which group in which semester. Every row is a journal a
+ * teacher can open.
  */
 class JournalResource extends Resource
 {
@@ -55,6 +60,26 @@ class JournalResource extends Resource
             Select::make('group_id')
                 ->label(__('Group'))
                 ->relationship('group', 'name', fn (Builder $query): Builder => $query->orderBy('name'))
+                ->live()
+                ->afterStateUpdated(function (Set $set, mixed $state): void {
+                    $term = self::group($state)?->term();
+                    $set('course', $term->course ?? 1);
+                    $set('semester', $term->semester ?? 1);
+                })
+                ->required(),
+            TextInput::make('course')
+                ->label(__('Year of study'))
+                ->helperText(__('The year and the semester the subject is taught in. Journals of earlier semesters stay in the statement.'))
+                ->integer()
+                ->minValue(1)
+                ->maxValue(fn (Get $get): int => self::group($get('group_id'))?->study_form->years() ?? StudyForm::PartTime->years())
+                ->default(1)
+                ->required(),
+            Select::make('semester')
+                ->label(__('Semester'))
+                ->options(GroupResource::semesters())
+                ->default(1)
+                ->selectablePlaceholder(false)
                 ->required(),
             Select::make('subject_id')
                 ->label(__('Subject'))
@@ -62,8 +87,11 @@ class JournalResource extends Resource
                 ->searchable()
                 ->preload()
                 ->required()
-                ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule, Get $get): Unique => $rule->where('group_id', is_numeric($get('group_id')) ? (int) $get('group_id') : null))
-                ->validationMessages(['unique' => __('This group already has a journal for the subject.')]),
+                ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule, Get $get): Unique => $rule
+                    ->where('group_id', is_numeric($get('group_id')) ? (int) $get('group_id') : null)
+                    ->where('course', is_numeric($get('course')) ? (int) $get('course') : null)
+                    ->where('semester', is_numeric($get('semester')) ? (int) $get('semester') : null))
+                ->validationMessages(['unique' => __('This group already has a journal for the subject in this semester.')]),
             Select::make('teacher_id')
                 ->label(__('Teacher'))
                 ->relationship('teacher', 'name', fn (Builder $query): Builder => $query->where('role', UserRole::Teacher)->orderBy('name'))
@@ -86,6 +114,10 @@ class JournalResource extends Resource
             ->defaultSort('group_id')
             ->columns([
                 TextColumn::make('group.name')->label(__('Group'))->sortable()->weight('medium'),
+                TextColumn::make('course')
+                    ->label(__('Semester'))
+                    ->formatStateUsing(fn (Journal $record): string => $record->term()->label())
+                    ->sortable(['course', 'semester']),
                 TextColumn::make('subject.name')->label(__('Subject'))->searchable()->sortable(),
                 TextColumn::make('teacher.name')->label(__('Teacher'))->placeholder('—')->sortable(),
                 TextColumn::make('lessons_count')
@@ -108,6 +140,11 @@ class JournalResource extends Resource
                 EditAction::make(),
                 DeleteAction::make(),
             ]);
+    }
+
+    private static function group(mixed $id): ?Group
+    {
+        return is_numeric($id) ? Group::query()->find((int) $id) : null;
     }
 
     public static function getPages(): array

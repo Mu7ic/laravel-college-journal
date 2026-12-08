@@ -12,7 +12,7 @@ enum UserRole: string implements HasLabel
     /** Keeps the journals of their own subjects. */
     case Teacher = 'teacher';
 
-    /** Sees only their own marks. */
+    /** Reads the journal of their own group. */
     case Student = 'student';
 
     public function getLabel(): string

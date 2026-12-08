@@ -6,9 +6,9 @@ use App\Enums\LessonType;
 use App\Filament\Support\ResolvesCurrentUser;
 use App\Models\Journal;
 use App\Models\Lesson;
-use App\Models\Mark;
 use App\Models\MarkChange;
 use App\Models\User;
+use App\Support\GradeSheet;
 use App\Support\MarkValue;
 use App\Support\StudentResult;
 use BackedEnum;
@@ -81,7 +81,9 @@ class Gradebook extends Page
 
     public function mount(): void
     {
-        $journal = $this->getJournal() ?? $this->journals()->orderBy('group_id')->orderBy('id')->first();
+        $journal = $this->getJournal()
+            ?? $this->journals()->current()->orderBy('group_id')->orderBy('id')->first()
+            ?? $this->journals()->orderBy('group_id')->orderByDesc('course')->orderByDesc('semester')->orderBy('id')->first();
         $this->journalId = $journal?->id;
         $this->journal = null;
         $this->month = $this->normalizedMonth();
@@ -106,14 +108,16 @@ class Gradebook extends Page
     }
 
     /**
-     * @return array<string, array<int, string>> group name => journal id => subject name
+     * The journals of the current semester first, then the earlier ones with the semester in the name.
+     *
+     * @return array<string, array<int, string>> group name => journal id => subject
      */
     public function getJournalOptions(): array
     {
         $options = [];
 
-        foreach ($this->journals()->with(['group', 'subject'])->get() as $journal) {
-            $options[$journal->group->name ?? ''][$journal->id] = $journal->subject->name ?? '';
+        foreach ($this->journals()->with(['group', 'subject'])->orderByDesc('course')->orderByDesc('semester')->orderBy('id')->get() as $journal) {
+            $options[$journal->group->name ?? ''][$journal->id] = $journal->subjectTitle();
         }
 
         ksort($options);
@@ -160,25 +164,7 @@ class Gradebook extends Page
             }
         }
 
-        $marks = Mark::query()->whereIn('lesson_id', $journal->lessons->modelKeys())->get();
-        $lessonsById = $journal->lessons->keyBy('id');
-        $marks->each(fn (Mark $mark) => $mark->setRelation('lesson', $lessonsById->get($mark->lesson_id)));
-        $marksByStudent = $marks->groupBy('student_id');
-        $rows = [];
-
-        foreach ($journal->group->students ?? [] as $student) {
-            /** @var Collection<int, Mark> $studentMarks */
-            $studentMarks = $marksByStudent->get($student->id, new Collection);
-            $cells = [];
-
-            foreach ($studentMarks as $mark) {
-                $cells[$mark->lesson_id] = $mark->value();
-            }
-
-            $rows[] = ['student' => $student, 'cells' => $cells, 'result' => StudentResult::fromMarks($studentMarks)];
-        }
-
-        return ['lessons' => $lessons, 'rows' => $rows];
+        return ['lessons' => $lessons, 'rows' => GradeSheet::journalRows($journal)];
     }
 
     /**
