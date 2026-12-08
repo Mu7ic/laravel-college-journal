@@ -1,0 +1,58 @@
+# docker compose up -d --build, then open http://localhost:8080
+# Settings are read from .env (copy .env.example and set APP_KEY, APP_URL and JOURNAL_DEMO).
+
+x-app: &app
+  build:
+    context: .
+    target: app
+  env_file: .env
+  environment:
+    APP_ENV: production
+    DB_CONNECTION: sqlite
+    DB_DATABASE: /var/www/html/storage/database.sqlite
+    LOG_CHANNEL: stderr
+  volumes:
+    - storage:/var/www/html/storage
+  restart: unless-stopped
+
+services:
+  # Creates the database on the first start (with demo data when JOURNAL_DEMO=true) and runs migrations.
+  migrate:
+    <<: *app
+    restart: "no"
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        if [ ! -s "$$DB_DATABASE" ]; then
+          touch "$$DB_DATABASE"
+          php artisan migrate --force --no-interaction
+          if [ "$$JOURNAL_DEMO" = "true" ]; then php artisan db:seed --force --no-interaction; fi
+        else
+          php artisan migrate --force --no-interaction
+        fi
+
+  app:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work", "--no-interaction"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      target: web
+    ports:
+      - "${JOURNAL_HTTP_PORT:-8080}:80"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  storage:
